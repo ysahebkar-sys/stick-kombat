@@ -369,7 +369,7 @@ burst=wrap('b',FX.b);bleed=wrap('d',FX.d);rumble=wrap('r',FX.r);
 for(const k in sfx){FX[k]=sfx[k];sfx[k]=wrap(k,FX[k])}
 /* fast lane: unordered, never retransmitted, so one lost packet cannot stall the game */
 let fast=null,seq=0,lastQ=0,count={},seen={},peerTs=0,ping=0;
-function quick(m){m.q=++seq;if(fast?.readyState=='open'){if(fast.bufferedAmount<24000)fast.send(JSON.stringify(m,(k,v)=>typeof v=='number'?Math.round(v*100)/100:v))}else send(m)}
+function quick(m){m.q=++seq;if(conn?.dataChannel?.bufferedAmount>24000)return;if(fast?.readyState=='open'){if(fast.bufferedAmount<24000)fast.send(JSON.stringify(m,(k,v)=>typeof v=='number'?Math.round(v*100)/100:v))}else send(m)}
 const FREE=['idle','walk','crouch','block','jump','dash','atk'];
 /* the guest moves its own fighter at once; the host stays the referee */
 function predict(mine){
@@ -377,6 +377,20 @@ function predict(mine){
  for(const f of[A,B])if(f.st=='atk'&&f!=B)f.t=Math.min(f.t+1,MV[f.m].d);
  if(msgT<40&&FREE.includes(B.st)){const h=B.hit;B.hit=1;control(B,A,{...steer(mine,B,A,S.view3d),ult:0});B.hit=h}
  physics(A);physics(B);
+}
+let guestId=null,hostId=null,lostAt=0,lastDial=0,lastErr='';
+function attach(c){conn=c;lostAt=0;lastRx=performance.now();c.on('data',onData);c.on('close',()=>lost(c))}
+function lost(c){if(conn===c&&playing){conn=null;lostAt=performance.now();lastDial=0}}
+function rejoin(c){if(c.peer==guestId&&playing&&!me)c.on('open',()=>attach(c))}
+/* returns true while the link is down: the match waits and the guest dials again */
+function relink(){
+ const now=performance.now(),down=!conn?.open||now-lastRx>5000;
+ if(!down){lostAt=0;return false}
+ if(!lostAt)lostAt=now;
+ if(now-lostAt>30000){leave('اتصال برنگشت؛ اینترنت یا فیلترشکن هر دو طرف را بررسی کنید');return true}
+ if(peer?.disconnected&&!peer.destroyed)peer.reconnect();
+ if(me&&now-lastDial>5000&&peer&&!peer.disconnected){lastDial=now;const c=peer.connect(hostId,{reliable:false});c.on('open',()=>{if(playing&&lostAt){const old=conn;attach(c);old?.close()}else c.close()})}
+ return true
 }
 function send(m){if(conn?.open)conn.send(m)}
 function sim(ia,ib,v3a,v3b){
@@ -418,7 +432,7 @@ function apply(m){
 function step(){
  tick++;const li=localInput();padMenu(li);
  if(!playing)return;
- if(!offline&&performance.now()-lastRx>8000){leave('ارتباط با حریف قطع شد');return}
+ if(!offline&&relink())return;
  if(li.start)toggleMenu();
  const mine=menuOpen?IDLE:li;
  if(offline){if(!menuOpen)sim(mine,IDLE,S.view3d,0);return}
@@ -429,7 +443,7 @@ function step(){
 }
 function begin(c,host){
  offline=0;Object.assign(S,{time:120,wins:3,vol:10,rumble:1});conn=c;me=host?0:1;seq=lastQ=ping=peerTs=0;count={};seen={};fast=null;
- try{const d=c.peerConnection.createDataChannel('fast',{negotiated:true,id:77,ordered:false,maxRetransmits:0});d.onmessage=e=>onData(JSON.parse(e.data));fast=d}catch(e){}playing=1;search++;lastRx=performance.now();netRound=0;winner=-1;ready=[0,0];EV=[];remote={x:0};pend={};A=B=null;blood=[];parts=[];
+ guestId=host?c.peer:null;hostId=host?null:c.peer;lostAt=0;if(host)peer.on('connection',rejoin);playing=1;search++;lastRx=performance.now();netRound=0;winner=-1;ready=[0,0];EV=[];remote={x:0};pend={};A=B=null;blood=[];parts=[];
  if(host){round=1;over=0;newRound()}else{newMatch()}
  show(null);
 }
@@ -457,7 +471,7 @@ function makeRoom(){
  h.on('open',()=>my==search&&!playing&&show('room','لینک را برای دوستت بفرست و همین صفحه را باز نگه دار'));
  h.on('disconnected',()=>{if(peer==h&&!h.destroyed)h.reconnect()});
  h.on('connection',c=>{const first=!taken&&my==search;if(first)taken=1;
-  c.on('open',()=>{if(!first){c.send({t:'busy'});setTimeout(()=>c.close(),500);return}c.send({t:'hello'});c.on('data',onData);c.on('close',()=>conn==c&&leave('حریف رفت'));begin(c,true)})});
+  c.on('open',()=>{if(playing&&c.peer==guestId)return;if(!first){c.send({t:'busy'});setTimeout(()=>c.close(),500);return}c.send({t:'hello'});c.on('data',onData);c.on('close',()=>lost(c));begin(c,true)})});
  h.on('error',()=>my==search&&!playing&&show('home','ساخت روم نشد؛ اینترنت یا فیلترشکن را بررسی کن'));
 }
 function joinRoom(id){
@@ -465,9 +479,9 @@ function joinRoom(id){
  const my=++search;peer?.destroy();const g=peer=new Peer();show('search');
  const alive=()=>my==search&&!playing,fail=t=>{if(alive())leave(t)},to=setTimeout(()=>fail('روم پیدا نشد؛ شاید سازنده‌اش بسته است'),15000);
  g.on('error',()=>fail('روم پیدا نشد؛ شاید سازنده‌اش بسته است'));
- g.on('open',()=>{const c=g.connect(PRIV+id,{reliable:true});
+ g.on('open',()=>{const c=g.connect(PRIV+id,{reliable:false});
   c.on('data',m=>{if(m.t=='hello'&&alive()){clearTimeout(to);begin(c,false)}else if(m.t=='busy'){clearTimeout(to);fail('این روم پر است')}else if(conn==c)onData(m)});
-  c.on('close',()=>conn==c&&leave('حریف رفت'))});
+  c.on('close',()=>lost(c))});
 }
 function startOffline(){audio();search++;Object.assign(S,OFF);offline=1;me=0;playing=1;A=B=null;blood=[];parts=[];winner=-1;overShown=0;newMatch();show(null)}
 /* matchmaking: each slot is a public id; take a free one and wait, or join the player waiting there */
@@ -481,13 +495,13 @@ function findMatch(slot=1){
  const alive=()=>my==search&&!playing;
  const retry=(n,ms=600)=>setTimeout(()=>alive()&&findMatch(n),ms);
  host.on('open',()=>{setTimeout(()=>alive()&&findMatch(1),18000+Math.random()*9000)});
- host.on('connection',c=>{c.on('open',()=>{if(!alive()){c.send({t:'busy'});return}c.send({t:'hello'});c.on('data',onData);c.on('close',()=>conn==c&&leave('حریف رفت'));begin(c,true)})});
+ host.on('connection',c=>{c.on('open',()=>{if(playing&&c.peer==guestId)return;if(!alive()){c.send({t:'busy'});return}c.send({t:'hello'});c.on('data',onData);c.on('close',()=>lost(c));begin(c,true)})});
  host.on('error',e=>{if(!alive())return;if(e.type!='unavailable-id')return show('home','خطای اتصال: اینترنت یا فیلترشکن را بررسی کن');
   host.destroy();const g=peer=new Peer();
   g.on('error',()=>retry(slot+1));
-  g.on('open',()=>{const c=g.connect(ROOM+slot,{reliable:true}),to=setTimeout(()=>alive()&&findMatch(slot+1),12000);
+  g.on('open',()=>{const c=g.connect(ROOM+slot,{reliable:false}),to=setTimeout(()=>alive()&&findMatch(slot+1),12000);
    c.on('data',m=>{if(m.t=='hello'&&alive()){clearTimeout(to);begin(c,false)}else if(m.t=='busy'){clearTimeout(to);retry(slot+1,100)}else if(conn==c)onData(m)});
-   c.on('close',()=>conn==c&&leave('حریف رفت'))})});
+   c.on('close',()=>lost(c))})});
 }
 function T(t,x,y,s,c='#fff',al='center'){X.font=s+'px Lalezar,Tahoma';X.textAlign=al;X.direction='rtl';X.fillStyle=c;X.fillText(t,x,y)}
 const embers=[...Array(60)].map(()=>[R()*W,R()*H,R()+.3]);
@@ -540,7 +554,7 @@ function draw(){
  if(over&&playing){T(winner==me?'تو بردی! 🏆':'باختی',640,300,100,'#ffe27a')}
 }
 let last=performance.now(),acc=0;
-(function loop(n){acc+=Math.min(100,n-last||0);last=n;while(acc>=16.66){step();acc-=16.66}draw();requestAnimationFrame(loop)})(last);
+(function loop(n){acc+=Math.min(100,n-last||0);last=n;while(acc>=16.66){try{step()}catch(e){lastErr=e.message;rec=0}acc-=16.66}try{draw()}catch(e){lastErr=e.message}if(playing&&lostAt&&!offline)T('در حال اتصال دوباره…',640,400,50,'#ffcf3f');if(lastErr)T(lastErr,640,712,18,'#f88');requestAnimationFrame(loop)})(last);
 const UI=document.getElementById('ui'),touch=matchMedia('(pointer:coarse)').matches;
 /* key, label, x%, y%, size in vmin */
 const DEF=[['stick','',12,74,30],['jump','پرش',91,83,17],['lp','مشت',82,71,16],['hp','مشت+',91,61,15],['lk','کوبش',73,85,16],['hk','کوبش+',81,91,14],['block','دفاع',26,89,15],['crouch','نشستن',29,70,13],['dash','جهش',73,67,13],['fire','گلوله',94,41,12],['grab','پرتاب',84,48,12],['ult','خشم',8,45,14]];
