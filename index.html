@@ -12,6 +12,10 @@ button{font:inherit;color:#fff;border:2px solid #2fb8ff;background:#140a26dd;bor
 #bar{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto;white-space:nowrap}#bar button{font-size:4.5vmin;padding:2px 14px}
 #mb{position:absolute;top:17vh;left:50%;transform:translateX(-50%);font-size:4vmin;opacity:.7}
 .scr{justify-content:safe center;overflow:auto}.scr.small{gap:1.2vh}.scr.small h1{font-size:8vmin}.scr.small button{font-size:4.2vmin;padding:.3vh 6vmin;flex:none}#rot{display:none}.link{direction:ltr;word-break:break-all;max-width:90vw;user-select:text;-webkit-user-select:text;touch-action:auto}@media(orientation:portrait){#rot{display:flex;position:fixed;inset:0;background:#07040f;z-index:9;align-items:center;justify-content:center;font-size:8vw;pointer-events:auto}}
+
+#shadow-ai-launch{position:fixed;z-index:100000;right:12px;top:12px;border:1px solid #8b6cff;background:rgba(18,12,34,.94);color:#fff;border-radius:14px;padding:10px 14px;font:700 14px system-ui;box-shadow:0 8px 28px #0009;touch-action:manipulation}
+#shadow-ai-panel{position:fixed;z-index:100001;right:12px;top:58px;width:min(310px,calc(100vw - 24px));box-sizing:border-box;background:rgba(12,9,24,.97);border:1px solid #7054bd;border-radius:16px;padding:14px;color:#fff;font:13px system-ui;box-shadow:0 12px 40px #000b;display:none}
+#custom-ai-drop{border:2px dashed #8067c5;border-radius:16px;padding:24px 14px;text-align:center;color:#e3d8ff;margin:8px 0;line-height:1.8;max-width:82vw;background:#160e28aa}#custom-ai-drop.over{background:#30234c}#custom-ai-status{font:14px system-ui;color:#c9baff;text-align:center;max-width:85vw;overflow-wrap:anywhere;min-height:28px}#shadow-ai-panel.open{display:block}#shadow-ai-panel h3{margin:0 0 10px;font-size:16px}#shadow-ai-drop{border:2px dashed #8067c5;border-radius:12px;padding:22px 10px;text-align:center;color:#d6caff;margin:10px 0;line-height:1.7}#shadow-ai-drop.over{background:#30234c}#shadow-ai-panel button{border:0;border-radius:10px;padding:9px 12px;background:#7054bd;color:white;font-weight:700;margin:4px 3px 0 0}#shadow-ai-panel button:disabled{opacity:.4}#shadow-ai-status{color:#c9baff;min-height:34px;line-height:1.5;overflow-wrap:anywhere}#shadow-ai-close{float:left;background:#332844!important}
 </style></head><body>
 <canvas id="c" width="1280" height="720"></canvas>
 <div id="ui"></div>
@@ -51,7 +55,7 @@ grab:M(32,6,10,16,85,110,18,-13,[.1,0,1.5,2,1.3,1.8,.5,0,-.4,-.6],[.6,0,1.6,1.6,
 const S={diff:2,time:120,wins:3,vol:10,rumble:1,twoPlayer:0,view3d:0},DN=['آسان','متوسط','سخت','جهنمی'];
 let A,B,balls=[],parts=[],msg='',msgT=0,shake=0,stop=0,slow=0,timer,tick=0,menu=1,sel=0,over=1,endT=0,ult=null,round=1;
 const F=(x,f,col)=>({x,y:G,z:0,vx:0,vy:0,f,col,hp:100,en:0,st:'idle',t:0,m:null,pose:[...P.idle],hit:0,inv:0,jumps:0,bt:99,cd:0,spin:0,wins:0,trail:[],combo:0,ct:0});
-function newRound(){const a=A?A.wins:0,b=B?B.wins:0;A=F(380,1,'#2fb8ff');B=F(900,-1,'#ff3b4e');A.wins=a;B.wins=b;balls=[];gibs=[];blood=[];arrows=[];ko=null;timer=S.time*60;endT=0;ult=null;say('راند '+round,80);sfx.bell()}
+function newRound(){const a=A?A.wins:0,b=B?B.wins:0;A=F(380,1,'#2fb8ff');B=F(900,-1,'#ff3b4e');A.wins=a;B.wins=b;balls=[];gibs=[];blood=[];arrows=[];ko=null;timer=S.time*60;endT=0;ult=null;say('راند '+round,80);try{aiPlugin?.onRoundStart?.({round,frame:tick})}catch(e){aiStatus('حافظه AI: '+(e?.message||e))}sfx.bell()}
 function newMatch(){A=B=null;round=1;over=0;newRound()}
 function say(t,d){msg=t;msgT=d}
 function burst(x,y,c,n,s){for(let i=0;i<n;i++){const a=R()*6.28,v=R()*s;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:20+R()*20,c})}}
@@ -466,7 +470,7 @@ function onNet(m){
   if(key(x)!=key(y)){states[m.f]=m.s;dirty=Math.min(dirty,m.f)}}
 }
 /* each sound or effect plays once, even when a frame is simulated again */
-function once(tag,f){return(...a)=>{if(simF>=0){const k=simF+tag+(tag=='b'?a[0]|0:'');if(played.has(k))return;played.add(k)}f(...a)}}
+function once(tag,f){return(...a)=>{if(mute)return;if(simF>=0){const k=simF+tag+(tag=='b'?a[0]|0:'');if(played.has(k))return;played.add(k)}f(...a)}}
 function send(m){if(conn?.open)conn.send(m)}
 function sim(ia,ib,v3a,v3b){
  if(msgT>0)msgT--;shake*=.85;
@@ -478,7 +482,7 @@ function sim(ia,ib,v3a,v3b){
  if(ult){ultStep();return}
  if(ko){koStep();return}
  if(endT){if(--endT==0){if(A.wins>=S.wins||B.wins>=S.wins){over=1;winner=A.wins>B.wins?0:1;ready=[0,0];return}round++;newRound();return}}
- const go=!endT&&msgT<40,a=go?steer(ia,A,B,v3a):IDLE,b=go?(offline&&!duo?bot(B,A):steer(ib,B,A,v3b)):IDLE;
+ const go=!endT&&msgT<40,a=go?steer(ia,A,B,v3a):IDLE,b=go?(offline&&!duo?(customAIMode?steer(ib,B,A,v3b):bot(B,A)):steer(ib,B,A,v3b)):IDLE;
  control(A,B,a);control(B,A,b);if(go){const both=v3a&&v3b;sidestep(A,B,a,both);sidestep(B,A,b,both)}
  physics(A);physics(B);
  if(Math.abs(A.z-B.z)<60&&Math.abs(A.x-B.x)<50&&Math.abs(A.y-B.y)<100&&A.st!='dash'&&B.st!='dash'){const n=A.x<B.x?-1:1;A.x+=n*4;B.x-=n*4}
@@ -506,13 +510,53 @@ function apply(m){
 }
 function connected(){return[...(navigator.getGamepads?.()||[])].filter(g=>g&&g.connected)}
 function watchPads(){const m=connected().length>1;if(m==!!manyPads)return;manyPads=m;duo=m?1:0;if(['offline','menu','settings'].includes(screen))show(screen)}
+let priv=0,mute=0;
+/* External AI plugin bridge: the strategy is loaded from a user-selected JS file. */
+let aiEnabled=false,aiPlugin=null,aiPluginName='',customAIMode=false,customAIReady=false;
+function aiAllowed(){return customAIMode||(offline&&!duo)||(!offline&&playing&&priv)}
+function aiSnapshot(forOpponent=false){
+ const p=forOpponent?B:(me?B:A),o=forOpponent?A:(me?A:B);
+ if(!p||!o)return null;
+ const pick=f=>{
+  const mv=f.m&&MV[f.m]?MV[f.m]:null;
+  return {
+   x:f.x,y:f.y,z:f.z||0,vx:f.vx||0,vy:f.vy||0,
+   hp:f.hp,en:f.en,st:f.st,m:f.m,t:f.t,cd:f.cd,
+   wins:f.wins,f:f.f,grounded:f.y>=G-2,inv:(f.inv||0),
+   jumps:f.jumps||0,gb:f.gb||0,ctr:f.ctr||0,bt:f.bt||99,
+   hit:!!f.hit,combo:f.combo||0,ct:f.ct||0,
+   attack:mv?{duration:mv.d,start:mv.s,activeEnd:mv.e,range:mv.r,height:mv.h,damage:mv.dmg}:null,
+   recovery:f.st==='hurt'?Math.max(0,18-(f.t||0)):f.st==='down'?Math.max(0,40-(f.t||0)):null
+  };
+ };
+ return {
+  player:pick(p),opponent:pick(o),
+  distance:Math.abs(o.x-p.x),direction:o.x>=p.x?1:-1,
+  frame:tick,ground:G,round,timer,version:2,
+  difficulty:S.diff,matchOver:!!over,roundEnding:!!endT,
+  phase:ult?'super':ko?'knockdown':endT?'round-end':over?'match-end':'fight'
+ };
+}
+function runExternalAI(forOpponent=false){
+ if(!aiEnabled||!aiPlugin||!aiAllowed())return IDLE;
+ try{
+  const state=aiSnapshot(forOpponent);if(!state||state.matchOver||state.roundEnding||state.phase!=='fight')return IDLE;
+  const move=aiPlugin.decide(state);
+  if(!move||typeof move!=='object')return IDLE;
+  const out={x:Math.max(-1,Math.min(1,Number(move.x)||0))};
+  for(const k of ['u','d','crouch','block','jump','tj','lp','hp','lk','hk','dash','fire','grab','ult'])if(move[k])out[k]=1;
+  return out;
+ }catch(e){aiEnabled=false;aiStatus('خطای افزونه: '+(e?.message||e));return IDLE}
+}
 function step(){
  tick++;watchPads();const li=localInput();padMenu(li);
  if(!playing)return;
  if(!offline&&relink())return;
  if(li.start)toggleMenu();
- const mine=menuOpen?IDLE:li;
- if(offline){const r=readPad(connected()[1]||null,duoPrev,0);duoPrev=r.prev;if(!menuOpen)sim(mine,duo?r.input:IDLE,S.view3d,S.view3d);return}
+ let mine=menuOpen?IDLE:li;
+ if(aiEnabled&&!aiAllowed()){aiEnabled=false;aiStatus('این حالت بازی اجازه اجرای افزونه را نمی‌دهد')}
+ if(aiEnabled&&!customAIMode&&!menuOpen)mine=runExternalAI();
+ if(offline){const r=readPad(connected()[1]||null,duoPrev,0);duoPrev=r.prev;const aiB=customAIMode&&!menuOpen?runExternalAI(true):IDLE;if(!menuOpen)sim(mine,customAIMode?aiB:(duo?r.input:IDLE),S.view3d,S.view3d);return}
  netStep(mine)
 }
 function begin(c,host){
@@ -530,7 +574,7 @@ function onData(m){
  else if(m.t=='bye')leave('حریف از بازی خارج شد');
 }
 function rematch(){if(ready[0]&&ready[1]){startSync(epoch+1);send({t:'r',e:epoch,f:2,m:0});return}if(0){ready=[0,0];overShown=0;round=1;over=0;winner=-1;A=B=null;blood=[];newRound();show(null)}}
-function leave(text){
+function leave(text){customAIMode=false;aiEnabled=false;
  search++;playing=0;offline=0;menuOpen=0;overShown=0;const c=conn,p=peer;conn=peer=null;
  try{c?.open&&c.send({t:'bye'});setTimeout(()=>{c?.close();p?.destroy()},150)}catch(e){}
  A=B=null;parts=[];ult=ko=null;if(invite){invite=null;history.replaceState(null,'',location.pathname)}show('home',text)
@@ -539,6 +583,7 @@ function leave(text){
 const PRIV='nabard-room-';let roomLink='';
 function newId(){return[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('')}
 function makeRoom(){
+ priv=1;
  if(!window.Peer)return show('home','کتابخانه‌ی اتصال بارگذاری نشد');
  const id=newId(),my=++search;let taken=0;peer?.destroy();
  roomLink=location.origin+location.pathname+'?room='+id;
@@ -550,6 +595,7 @@ function makeRoom(){
  h.on('error',()=>my==search&&!playing&&show('home','ساخت روم نشد؛ اینترنت یا فیلترشکن را بررسی کن'));
 }
 function joinRoom(id){
+ priv=1;
  if(!window.Peer)return show('home','کتابخانه‌ی اتصال بارگذاری نشد');
  const my=++search;peer?.destroy();const g=peer=new Peer();show('search');
  const alive=()=>my==search&&!playing,fail=t=>{if(alive())leave(t)},to=setTimeout(()=>fail('روم پیدا نشد؛ شاید سازنده‌اش بسته است'),15000);
@@ -562,6 +608,7 @@ function startOffline(){audio();search++;Object.assign(S,OFF);offline=1;me=0;pla
 /* matchmaking: each slot is a public id; take a free one and wait, or join the player waiting there */
 const ROOM='nabard-saye-v1-';
 function findMatch(slot=1){
+ priv=0;
  if(!window.Peer)return show('home','کتابخانه‌ی اتصال بارگذاری نشد');
  const my=++search;peer?.destroy();
  if(slot>12)slot=1;
@@ -620,7 +667,8 @@ function draw(){
  if(A){[[A,40,1,me?'حریف':offline&&duo?'بازیکن ۱':'تو'],[B,W-40,-1,me?'تو':offline?(duo?'بازیکن ۲':'ربات'):'حریف']].forEach(([f,x,d,n])=>{const bar=(y,w,h,v,c)=>{X.fillStyle='#0009';X.fillRect(x,y,w*d,h);X.fillStyle=c;X.fillRect(x,y,w*d*v,h)};
    bar(35,500,28,f.hp/100,f.col);bar(70,300,12,f.en/100,f.en>=100&&tick%20<10?'#fff':'#ffcf3f');
    T(n+' '+'●'.repeat(f.wins),x+d*40,115,28,'#fff');if(f.combo>1&&f.ct)T(f.combo+' ضربه!',x+d*110,200,52,f.col)});
-  T(Math.ceil(timer/60),640,70,56);if(!offline&&ping)T('پینگ: '+Math.round(ping),640,140,22,ping<90?'#6f6':ping<180?'#ffcf3f':'#f55');
+  T(Math.ceil(timer/60),640,70,56);
+if(!offline&&ping)T('پینگ: '+Math.round(ping),640,140,22,ping<90?'#6f6':ping<180?'#ffcf3f':'#f55');
   if(ult&&ult.t<60)T('⚡ خشم اژدها ⚡',640,240,90+Math.sin(ult.t/3)*6,ult.a.col);
   shatter();
   if(ko&&ko.t<70)T('تمومش کن!',640,260,110+Math.sin(ko.t/4)*8,'#ff2b3f');
@@ -631,6 +679,48 @@ function draw(){
 let last=performance.now(),acc=0;
 (function loop(n){acc+=Math.min(100,n-last||0);last=n;while(acc>=16.66){try{step()}catch(e){lastErr=e.message;rec=0}acc-=16.66}try{draw()}catch(e){lastErr=e.message}if(playing&&lostAt&&!offline)T('در حال اتصال دوباره…',640,400,50,'#ffcf3f');if(lastErr)T(lastErr,640,712,18,'#f88');requestAnimationFrame(loop)})(last);
 const UI=document.getElementById('ui'),touch=matchMedia('(pointer:coarse)').matches;
+/* Floating external-plugin dock. Only a user-selected JavaScript plugin is loaded. */
+let shadowAIStatus='هنوز فایلی بارگذاری نشده';
+function aiStatus(t){shadowAIStatus=t;const n=document.getElementById('shadow-ai-status');if(n)n.textContent=t;const b=document.getElementById('shadow-ai-toggle');if(b)b.disabled=!aiPlugin;}
+(function installShadowAIDock(){
+ const launch=document.createElement('button');launch.id='shadow-ai-launch';launch.type='button';launch.textContent='🤖 AI';
+ const panel=document.createElement('section');panel.id='shadow-ai-panel';
+ panel.innerHTML='<button id="shadow-ai-close" type="button">بستن ×</button><h3>افزونه هوش مصنوعی</h3><div>فایل افزونهٔ JavaScript خودت را اینجا رها کن:</div><div id="shadow-ai-drop">📂 فایل .js را اینجا بکش و رها کن<br>یا برای انتخاب لمس کن</div><input id="shadow-ai-file" type="file" accept=".js,text/javascript,application/javascript" hidden><div id="shadow-ai-status">هنوز فایلی بارگذاری نشده</div><button id="shadow-ai-toggle" type="button" disabled>اجرای افزونه</button><button id="shadow-ai-stop" type="button">توقف</button><p style="font-size:11px;color:#a99dbd;line-height:1.5">فقط فایل‌های JS مورد اعتماد خودت را اجرا کن. افزونه در این صفحه اجرا می‌شود و به وضعیت مسابقه دسترسی محدودشده از طریق API بازی دارد.</p>';
+ document.body.append(launch,panel);
+ launch.addEventListener('click',()=>panel.classList.toggle('open'));
+ panel.querySelector('#shadow-ai-close').onclick=()=>panel.classList.remove('open');
+ const drop=panel.querySelector('#shadow-ai-drop'),file=panel.querySelector('#shadow-ai-file');
+ drop.onclick=()=>file.click();
+ for(const ev of ['dragenter','dragover'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')});
+ for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')});
+ drop.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)loadAIFile(f)});
+ file.addEventListener('change',()=>{if(file.files?.[0])loadAIFile(file.files[0]);file.value=''});
+ panel.querySelector('#shadow-ai-toggle').onclick=()=>{if(!aiPlugin)return;if(!aiAllowed()){aiStatus('برای اجرا وارد بازی آفلاین تک‌نفره یا روم خصوصی شو');return}aiEnabled=true;aiStatus('Hellbreaker فعال است — حافظه در پایان هر راند حفظ می‌شود')};
+ panel.querySelector('#shadow-ai-stop').onclick=()=>{aiEnabled=false;aiStatus(aiPlugin?'افزونه بارگذاری شده و متوقف است':'افزونه متوقف شد')};
+ async function loadAIFile(file){
+  if(!/\.js$/i.test(file.name)){aiStatus('فقط فایل .js پشتیبانی می‌شود');return}
+  try{
+   const code=await file.text();if(code.length>256*1024)throw Error('حجم فایل بیشتر از ۲۵۶ کیلوبایت است');
+   const factory=new Function('api', '"use strict";\n'+code+'\n');
+   const candidate=factory(Object.freeze({version:2,game:'Nabard-e-Sayeh',controls:['x','block','d','jump','lp','hp','lk','hk','dash','fire','grab','ult'],note:'Use only the supplied state; do not access private game globals such as S.'}));
+   if(!candidate||typeof candidate.decide!=='function')throw Error('فایل باید یک آبجکت با تابع decide(state) برگرداند');
+   aiPlugin=candidate;aiPluginName=file.name;aiEnabled=false;aiStatus('بارگذاری شد: '+file.name+' — API نسخه ۲، آماده اجرا');
+  }catch(e){aiPlugin=null;aiEnabled=false;aiStatus('بارگذاری ناموفق: '+(e?.message||e))}
+ }
+})();
+async function loadCustomAIFile(file,statusNode){
+ try{
+  if(!/\.(js|txt)$/i.test(file.name))throw Error('فقط فایل JS یا TXT پشتیبانی می‌شود');
+  const code=await file.text();if(code.length>256*1024)throw Error('حجم فایل بیشتر از ۲۵۶ کیلوبایت است');
+  const factory=new Function('api','\"use strict\";\n'+code+'\n');
+  const candidate=factory(Object.freeze({version:2,game:'Nabard-e-Sayeh',controls:['x','u','d','crouch','block','jump','tj','lp','hp','lk','hk','dash','fire','grab','ult'],note:'Return {decide(state)}. State is supplied by the game. Do not access private game globals.'}));
+  if(!candidate||typeof candidate.decide!=='function')throw Error('ساختار افزونه باید return { decide(state) { return controls; } } باشد');
+  aiPlugin=candidate;aiPluginName=file.name;aiEnabled=false;customAIReady=true;
+  if(statusNode)statusNode.textContent='✅ بارگذاری شد: '+file.name+' — آماده مبارزه';
+  const b=UI.querySelector('#custom-ai-start');if(b)b.disabled=false;
+  const start=Array.from(UI.querySelectorAll('button')).find(x=>x.textContent.includes('شروع مبارزه'));if(start)start.disabled=false;
+ }catch(e){customAIReady=false;aiPlugin=null;aiEnabled=false;if(statusNode)statusNode.textContent='❌ خطا: '+(e?.message||e)}
+}
 /* key, label, x%, y%, size in vmin */
 const DEF=[['stick','',12,74,30],['jump','پرش',91,83,17],['lp','مشت',82,71,16],['hp','مشت+',91,61,15],['lk','لگد',73,85,16],['hk','لگد+',81,91,14],['block','دفاع',26,89,15],['crouch','نشستن',29,70,13],['dash','جهش',73,67,13],['fire','گلوله',94,41,12],['grab','پرتاب',84,48,12],['ult','خشم',8,45,14]];
 let layout=DEF.map(a=>a.slice(2)),screen='home',note='',pick=0,overShown=0,focus=0;
@@ -663,7 +753,25 @@ function show(name,text=''){
  if(playing&&!name){const pads=[...(navigator.getGamepads?.()||[])].some(g=>g&&g.connected);
   if(touch&&!pads)controls(false);btn(UI,'☰ منو',toggleMenu).id='mb';return}
  const s=el('div','scr');
- if(name=='home'){el('h1','','نبرد سایه‌ها',s);el('p','',onlineText(),s).id='online';if(note)el('p','',note,s);btn(s,'پیدا کردن حریف',()=>{full();findMatch()});btn(s,'ساخت روم خصوصی',()=>{full();makeRoom()});btn(s,'بازی آفلاین با ربات',()=>{full();back='offline';show('offline')});btn(s,'تنظیمات',()=>{back='settings';show('settings')})}
+ if(name=='home'){el('h1','','نبرد سایه‌ها',s);el('p','',onlineText(),s).id='online';if(note)el('p','',note,s);btn(s,'پیدا کردن حریف',()=>{full();findMatch()});btn(s,'ساخت روم خصوصی',()=>{full();makeRoom()});btn(s,'بازی آفلاین با ربات',()=>{full();back='offline';show('offline')});btn(s,'🤖 بازی با AI دست‌ساز',()=>{full();show('customai')});btn(s,'تنظیمات',()=>{back='settings';show('settings')})}
+ if(name=='customai'){
+  s.classList.add('small');el('h1','','بازی با AI دست‌ساز',s);
+  el('p','','AI خودت رو اینجا بنداز',s);
+  const drop=el('div','','📂 فایل AI با فرمت JS یا TXT را اینجا رها کن\nیا برای انتخاب فایل لمس کن',s);drop.id='custom-ai-drop';
+  const file=el('input');file.type='file';file.accept='.js,.txt,text/javascript,text/plain';file.hidden=true;
+  const status=el('div','','',s);status.id='custom-ai-status';status.textContent=customAIReady?'AI بارگذاری شده: '+aiPluginName:'هنوز فایلی انتخاب نشده';
+  drop.onclick=()=>file.click();
+  for(const ev of ['dragenter','dragover'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')});
+  for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')});
+  drop.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)loadCustomAIFile(f,status)});
+  file.onchange=()=>{if(file.files?.[0])loadCustomAIFile(file.files[0],status);file.value=''};
+  const startBtn=btn(s,'⚔ شروع مبارزه',()=>{
+   if(!customAIReady||!aiPlugin){status.textContent='اول فایل AI را بارگذاری کن';return}
+   audio();search++;Object.assign(S,OFF);offline=1;duo=0;me=0;playing=1;customAIMode=true;aiEnabled=true;
+   A=B=null;blood=[];parts=[];winner=-1;overShown=0;newMatch();show(null);
+  });startBtn.disabled=!customAIReady;
+  btn(s,'برگشت',()=>show('home'));
+ }
  if(name=='room'){el('h1','','روم خصوصی',s);el('p','',note,s);const l=el('p','link',roomLink,s);
   const c=btn(s,'کپی لینک',()=>{navigator.clipboard?.writeText(roomLink).then(()=>c.textContent='کپی شد ✓').catch(()=>c.textContent='لینک را دستی کپی کن')});
   if(navigator.share)btn(s,'فرستادن برای دوست',()=>navigator.share({url:roomLink}).catch(()=>{}));btn(s,'لغو',()=>leave(''))}
