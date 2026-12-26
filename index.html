@@ -365,8 +365,8 @@ function localInput(){
 /* record effects on the host so the guest can replay them */
 function wrap(tag,f){return(...a)=>{if(rec&&EV.length<60)EV.push([tag,...a]);f(...a)}}
 const FX={b:burst,d:bleed,r:rumble};
-burst=wrap('b',FX.b);bleed=wrap('d',FX.d);rumble=wrap('r',FX.r);
-for(const k in sfx){FX[k]=sfx[k];sfx[k]=wrap(k,FX[k])}
+burst=once('b',FX.b);bleed=once('d',FX.d);rumble=once('r',FX.r);
+for(const k in sfx){FX[k]=sfx[k];sfx[k]=once(k,FX[k])}
 /* fast lane: unordered, never retransmitted, so one lost packet cannot stall the game */
 let fast=null,seq=0,lastQ=0,count={},seen={},peerTs=0,ping=0;
 function quick(m){m.q=++seq;if(conn?.dataChannel?.bufferedAmount>24000)return;if(fast?.readyState=='open'){if(fast.bufferedAmount<24000)fast.send(JSON.stringify(m,(k,v)=>typeof v=='number'?Math.round(v*100)/100:v))}else send(m)}
@@ -379,8 +379,9 @@ function predict(mine){
  physics(A);physics(B);
 }
 let guestId=null,hostId=null,lostAt=0,lastDial=0,lastErr='';
-function attach(c){conn=c;lostAt=0;lastRx=performance.now();c.on('data',onData);c.on('close',()=>lost(c))}
-function lost(c){if(conn===c&&playing){conn=null;lostAt=performance.now();lastDial=0}}
+function attach(c){conn=c;lostAt=0;lastRx=performance.now();c.on('data',onData);c.on('close',()=>lost(c));resend()}
+function resend(){for(let f=Math.max(0,fr-60);f<fr+DELAY;f++)if(mine_[f]!==undefined)send({t:'r',e:epoch,f,m:mine_[f]})}
+function lost(c){if(conn===c&&playing){conn=null;lostAt=performance.now()}}
 function rejoin(c){if(c.peer==guestId&&playing&&!me)c.on('open',()=>attach(c))}
 /* returns true while the link is down: the match waits and the guest dials again */
 function relink(){
@@ -392,6 +393,54 @@ function relink(){
  if(me&&now-lastDial>5000&&peer&&!peer.disconnected){lastDial=now;const c=peer.connect(hostId,{reliable:false});c.on('open',()=>{if(playing&&lostAt){const old=conn;attach(c);old?.close()}else c.close()})}
  return true
 }
+/* rollback netcode: both devices run the match and exchange only inputs */
+const DELAY=2,WINDOW=10,BITS=['jump','tj','lp','hp','lk','hk','dash','fire','grab','ult'],LOCAL=['trail','px','php','seen','red','warp','spark'];
+let epoch=0,fr=0,lastR=1,mine_={},his={},used={},states={},dirty=1e9,simF=-1,played=new Set(),edges=0;
+function enc(i){let m=(i.x<0?1:0)|(i.x>0?2:0)|(i.u?4:0)|(i.d?8:0)|(i.crouch?16:0)|(i.block?32:0)|(S.view3d?64:0);BITS.forEach((k,n)=>{if(i[k])m|=128<<n});return m}
+function dec(m){const i={x:(m&2?1:0)-(m&1?1:0),u:!!(m&4),d:!!(m&8),crouch:!!(m&16),block:!!(m&32),v3:!!(m&64)};BITS.forEach((k,n)=>i[k]=!!(m&128<<n));return i}
+function save(){
+ const f=o=>{const r={};for(const k in o)if(!LOCAL.includes(k))r[k]=o[k];return r},id=o=>o==A?0:1,ref=u=>u&&{...u,a:id(u.a),o:id(u.o)};
+ return JSON.stringify({A:f(A),B:f(B),balls:balls.map(q=>({...q,o:id(q.o)})),ult:ref(ult),ko:ref(ko),gibs,arrows,blood,msg,msgT,timer,shake,stop,slow,endT,over,winner,round})
+}
+function load(str){
+ const d=JSON.parse(str),f=(old,n)=>{for(const k of LOCAL)if(old[k]!==undefined)n[k]=old[k];return n};
+ A=f(A,d.A);B=f(B,d.B);const P2=[A,B],ref=u=>u&&{...u,a:P2[u.a],o:P2[u.o]};
+ balls=d.balls.map(q=>({...q,o:P2[q.o]}));ult=ref(d.ult);ko=ref(d.ko);
+ ({gibs,arrows,blood,msg,msgT,timer,shake,stop,slow,endT,over,winner,round}=d)
+}
+function startSync(e){
+ epoch=e;fr=0;lastR=1;mine_={0:0,1:0};his={0:0,1:0};used={};states={};dirty=1e9;played=new Set();edges=0;
+ A=B=null;balls=[];parts=[];ult=ko=null;stop=slow=shake=endT=timer=over=0;winner=-1;round=1;ready=[0,0];newRound();
+ if(overShown){overShown=0;show(null)}
+}
+function runFrame(f){
+ states[f]=save();simF=f;
+ let h=his[f];if(h===undefined)h=(his[lastR]||0)&127;used[f]=h;
+ const a=dec(me?h:mine_[f]),b=dec(me?mine_[f]:h);
+ sim(a,b,a.v3,b.v3);simF=-1
+}
+function netStep(input){
+ edges|=enc(input)&~127;
+ if(dirty<fr&&states[dirty]){load(states[dirty]);for(let f=dirty;f<fr;f++)runFrame(f)}
+ dirty=1e9;
+ if(fr-lastR>WINDOW)return;
+ mine_[fr+DELAY]=enc(input)|edges;edges=0;send({t:'r',e:epoch,f:fr+DELAY,m:mine_[fr+DELAY]});
+ runFrame(fr);fr++;
+ delete states[fr-90];delete mine_[fr-90];delete his[fr-90];delete used[fr-90];
+ if(fr%30==0){send({t:'p',ts:performance.now()});
+  /* the host also sends a confirmed state, so any drift gets corrected */
+  const c=Math.min(lastR,fr-1);if(!me&&states[c])send({t:'sync',e:epoch,f:c,s:states[c]})}
+}
+function onNet(m){
+ if(m.t=='p')return send({t:'q',ts:m.ts});
+ if(m.t=='q'){ping=performance.now()-m.ts;return}
+ if(m.e>epoch)startSync(m.e);if(m.e!=epoch)return;
+ if(m.t=='r'){his[m.f]=m.m;while(his[lastR+1]!==undefined)lastR++;if(m.f<fr&&used[m.f]!==m.m)dirty=Math.min(dirty,m.f)}
+ else if(states[m.f]){const x=JSON.parse(states[m.f]),y=JSON.parse(m.s),key=d=>[d.A.hp,d.B.hp,d.A.x|0,d.B.x|0,d.A.wins,d.B.wins].join();
+  if(key(x)!=key(y)){states[m.f]=m.s;dirty=Math.min(dirty,m.f)}}
+}
+/* each sound or effect plays once, even when a frame is simulated again */
+function once(tag,f){return(...a)=>{if(simF>=0){const k=simF+tag+(tag=='b'?a[0]|0:'');if(played.has(k))return;played.add(k)}f(...a)}}
 function send(m){if(conn?.open)conn.send(m)}
 function sim(ia,ib,v3a,v3b){
  if(msgT>0)msgT--;shake*=.85;
@@ -436,25 +485,23 @@ function step(){
  if(li.start)toggleMenu();
  const mine=menuOpen?IDLE:li;
  if(offline){if(!menuOpen)sim(mine,IDLE,S.view3d,0);return}
- if(me){for(const k of EDGE)if(mine[k])count[k]=(count[k]||0)+1;quick({t:'i',i:mine,n:count,v:S.view3d,ts:performance.now()});msgT>0&&msgT--;parts=parts.filter(p=>(p.x+=p.vx,p.y+=p.vy,p.vy+=p.w?0:.25,--p.l>0));fx();predict(mine);return}
- const rem={...remote,...pend};pend={};
- rec=1;sim(mine,rem,S.view3d,remote3d);rec=0;
- if(tick%2==0){quick({...snap(),pt:peerTs});EV=[]}
+ netStep(mine)
 }
 function begin(c,host){
  offline=0;Object.assign(S,{time:120,wins:3,vol:10,rumble:1});conn=c;me=host?0:1;seq=lastQ=ping=peerTs=0;count={};seen={};fast=null;
  guestId=host?c.peer:null;hostId=host?null:c.peer;lostAt=0;if(host)peer.on('connection',rejoin);playing=1;search++;lastRx=performance.now();netRound=0;winner=-1;ready=[0,0];EV=[];remote={x:0};pend={};A=B=null;blood=[];parts=[];
- if(host){round=1;over=0;newRound()}else{newMatch()}
+ startSync(0);
  show(null);
 }
 function onData(m){
  lastRx=performance.now();
+ if(['r','sync','p','q'].includes(m.t)){if(playing)onNet(m);return}
  if(m.t=='i'){if(m.q<=lastQ)return;lastQ=m.q;remote={...m.i};for(const k of EDGE){delete remote[k];if((m.n[k]||0)>(seen[k]||0))pend[k]=1}seen=m.n;remote3d=m.v;peerTs=m.ts}
  else if(m.t=='s'&&me){if(m.q<=lastQ)return;lastQ=m.q;if(m.pt)ping=performance.now()-m.pt;apply(m);if(!over&&overShown){overShown=0;show(null)}}
  else if(m.t=='again'&&!me){ready[1]=1;rematch()}
  else if(m.t=='bye')leave('حریف از بازی خارج شد');
 }
-function rematch(){if(ready[0]&&ready[1]){ready=[0,0];overShown=0;round=1;over=0;winner=-1;A=B=null;blood=[];newRound();show(null)}}
+function rematch(){if(ready[0]&&ready[1]){startSync(epoch+1);send({t:'r',e:epoch,f:2,m:0});return}if(0){ready=[0,0];overShown=0;round=1;over=0;winner=-1;A=B=null;blood=[];newRound();show(null)}}
 function leave(text){
  search++;playing=0;offline=0;menuOpen=0;overShown=0;const c=conn,p=peer;conn=peer=null;
  try{c?.open&&c.send({t:'bye'});setTimeout(()=>{c?.close();p?.destroy()},150)}catch(e){}
@@ -545,7 +592,7 @@ function draw(){
  if(A){[[A,40,1,me?'حریف':'تو'],[B,W-40,-1,me?'تو':offline?'ربات':'حریف']].forEach(([f,x,d,n])=>{const bar=(y,w,h,v,c)=>{X.fillStyle='#0009';X.fillRect(x,y,w*d,h);X.fillStyle=c;X.fillRect(x,y,w*d*v,h)};
    bar(35,500,28,f.hp/100,f.col);bar(70,300,12,f.en/100,f.en>=100&&tick%20<10?'#fff':'#ffcf3f');
    T(n+' '+'●'.repeat(f.wins),x+d*40,115,28,'#fff');if(f.combo>1&&f.ct)T(f.combo+' ضربه!',x+d*110,200,52,f.col)});
-  T(Math.ceil(timer/60),640,70,56);if(me&&ping)T('پینگ: '+Math.round(ping),640,140,22,ping<90?'#6f6':ping<180?'#ffcf3f':'#f55');
+  T(Math.ceil(timer/60),640,70,56);if(!offline&&ping)T('پینگ: '+Math.round(ping),640,140,22,ping<90?'#6f6':ping<180?'#ffcf3f':'#f55');
   if(ult&&ult.t<60)T('⚡ خشم اژدها ⚡',640,240,90+Math.sin(ult.t/3)*6,ult.a.col);
   shatter();
   if(ko&&ko.t<70)T('تمومش کن!',640,260,110+Math.sin(ko.t/4)*8,'#ff2b3f');
