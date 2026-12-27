@@ -513,7 +513,7 @@ function watchPads(){const m=connected().length>1;if(m==!!manyPads)return;manyPa
 let priv=0,mute=0;
 /* External AI plugin bridge: the strategy is loaded from a user-selected JS file. */
 let aiEnabled=false,aiPlugin=null,aiPluginName='',customAIMode=false,customAIReady=false;
-function aiAllowed(){return customAIMode||(offline&&!duo)||(!offline&&playing&&priv)}
+function aiAllowed(){return customAIMode||(offline&&!duo)||(!offline&&playing)}
 function aiSnapshot(forOpponent=false){
  const p=forOpponent?B:(me?B:A),o=forOpponent?A:(me?A:B);
  if(!p||!o)return null;
@@ -695,7 +695,7 @@ function aiStatus(t){shadowAIStatus=t;const n=document.getElementById('shadow-ai
  for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')});
  drop.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)loadAIFile(f)});
  file.addEventListener('change',()=>{if(file.files?.[0])loadAIFile(file.files[0]);file.value=''});
- panel.querySelector('#shadow-ai-toggle').onclick=()=>{if(!aiPlugin)return;if(!aiAllowed()){aiStatus('برای اجرا وارد بازی آفلاین تک‌نفره یا روم خصوصی شو');return}aiEnabled=true;aiStatus('Hellbreaker فعال است — حافظه در پایان هر راند حفظ می‌شود')};
+ panel.querySelector('#shadow-ai-toggle').onclick=()=>{if(!aiPlugin)return;if(!aiAllowed()){aiStatus('برای اجرا وارد یک مسابقه شو');return}aiEnabled=true;aiStatus('Hellbreaker فعال است — حافظه در پایان هر راند حفظ می‌شود')};
  panel.querySelector('#shadow-ai-stop').onclick=()=>{aiEnabled=false;aiStatus(aiPlugin?'افزونه بارگذاری شده و متوقف است':'افزونه متوقف شد')};
  async function loadAIFile(file){
   if(!/\.js$/i.test(file.name)){aiStatus('فقط فایل .js پشتیبانی می‌شود');return}
